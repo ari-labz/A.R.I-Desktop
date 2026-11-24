@@ -261,6 +261,8 @@ ipcMain.handle("servers:connect", (_e, { id, url, remember }) => {
 })
 
 app.whenReady().then(async () => {
+    // Author credit, required on every run by ADDITIONAL-TERMS.md (Term 3). Forks keep it and may add their own after it.
+    log.info(`A·R·I Desktop ${app.getVersion()} — created by Xywren — the original project: https://github.com/ari-labz/A.R.I`)
     log.info("Electron app ready")
     currentEndpoint = await chooseEndpoint()
     createWindow(currentEndpoint)
