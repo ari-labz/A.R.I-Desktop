@@ -7,7 +7,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ARI.Desktop", "ARI.Desktop"
 	ProjectSection(SolutionItems) = preProject
 		ARI.Desktop\package.json = ARI.Desktop\package.json
 		ARI.Desktop\dev.sh = ARI.Desktop\dev.sh
-		ARI.Desktop\setup.sh = ARI.Desktop\setup.sh
 		ARI.Desktop\build-all.js = ARI.Desktop\build-all.js
 		ARI.Desktop\src\main.js = ARI.Desktop\src\main.js
 		ARI.Desktop\src\preload.js = ARI.Desktop\src\preload.js
