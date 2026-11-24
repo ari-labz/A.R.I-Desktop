@@ -30,4 +30,4 @@ cd ARI.Desktop
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+GNU AGPL v3 with [additional terms](ADDITIONAL-TERMS.md) — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Created by [Xywren](https://github.com/Xywren). Earlier releases were published under Apache 2.0.
