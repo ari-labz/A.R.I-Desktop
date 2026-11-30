@@ -16,16 +16,14 @@ const IGNORED_DIRS = new Set([
     ".DS_Store", "__pycache__", ".next", ".nuxt",
     ".idea", ".vs", ".vscode", "coverage", "out", "target",
     "vendor", "packages", ".gradle", "Pods",
-    // Large asset/model directories that are never source code
+    // Never source code.
     "Models", "Voices", "External",
-    // Dev build output — compiled/hashed artifacts, not source
+    // Compiled and hashed artifacts, not source.
     "devbuild",
-    // Static web assets (compiled bundles, minified libs) — not source
+    // Compiled bundles and minified libraries, not source.
     "wwwroot", "assets",
 ])
 
-// Only files with these extensions are included in the tree sent to ARI.
-// Everything else (binaries, models, images, etc.) is omitted.
 const SOURCE_EXTS = new Set([
     ".cs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
     ".json", ".jsonc",
@@ -43,10 +41,7 @@ const SOURCE_EXTS = new Set([
     ".editorconfig", ".eslintrc", ".prettierrc",
 ])
 
-// Transient FS errors (EACCES/EPERM/EBUSY) can hit a file we just touched — e.g. an antivirus
-// scanner, indexer, or a back-to-back read+write race holding a brief lock. These clear in
-// milliseconds, so retry a few times before giving up rather than surfacing a scary "Permission
-// denied" to the model (which previously made it abandon edit_file and fall back to sed).
+// An antivirus or indexer can briefly hold a file just touched.
 function sleepSync(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
@@ -66,24 +61,20 @@ function writeFileSyncRetry(abs, data) {
 
 const READ_MAX_BYTES = 24000
 
-// Reads may reach any file on this machine: a relative path resolves against the project, an absolute one
-// is taken as given. Writes, edits, deletes and moves stay inside the project (writablePath) unless the owner
-// allowed this one in the app (allowOutside); a few files that hold keys or secrets are never changed.
 
-// Whole-folder check, so a project at /code/app doesn't let /code/app-other through.
+// So a project at /code/app doesn't let /code/app-other through.
 function isInside(root, abs) {
     const absRoot = path.resolve(root)
     return abs === absRoot || abs.startsWith(absRoot + path.sep)
 }
 
-// Refused even with the owner's say-so: SSH keys, the macOS keychains, and ARI's own secrets.
 const NEVER_WRITABLE = [
     p => p.split(path.sep).includes(".ssh"),
     p => p.split(path.sep).includes("Keychains"),
     p => path.basename(p) === "secrets.env",
 ]
 
-// The error starts with OUTSIDE_PROJECT so the app can ask the owner and try again with allowOutside.
+// So the app can ask the owner and try again with permission.
 function writablePath(root, filePath, allowOutside = false) {
     const abs = path.resolve(root, filePath)
     if (isInside(root, abs)) return abs
@@ -92,7 +83,6 @@ function writablePath(root, filePath, allowOutside = false) {
     return abs
 }
 
-// How a found path is shown: relative inside the project, absolute outside it.
 function displayPath(root, abs) {
     return isInside(root, abs) ? path.relative(path.resolve(root), abs) : abs
 }
@@ -116,9 +106,7 @@ function writeFile(root, filePath, content, allowOutside = false) {
     writeFileSyncRetry(abs, content)
 }
 
-// Binary read (protocol v3): return the file's raw bytes base64-encoded so images, notebooks, and
-// other non-text files reach the server's Read decoders over the text channel. No size cap here —
-// the server's Read.PostRun guards oversized results.
+// So images and other binary files arrive intact.
 function readBytes(root, filePath) {
     const abs = path.resolve(root, filePath)
     for (let attempt = 0; ; attempt++) {
@@ -133,7 +121,6 @@ function buildTree(dir, root, results = []) {
     catch { return results }
 
     for (const entry of entries) {
-        // Skip hidden files/dirs and ignored directories
         if (entry.name.startsWith(".") && entry.name !== ".env") continue
         if (IGNORED_DIRS.has(entry.name)) continue
 
@@ -156,9 +143,6 @@ function getFileTree(root) {
     return buildTree(path.resolve(root), path.resolve(root))
 }
 
-// Build a dirs-only tree up to `maxDepth` levels, annotating each dir with
-// the count of direct source files (non-dirs). Used for the initial project
-// context skeleton sent to the LLM.
 function buildShallowTree(dir, root, maxDepth, currentDepth = 0, lines = []) {
     let entries
     try { entries = fs.readdirSync(dir, { withFileTypes: true }) }
@@ -170,7 +154,6 @@ function buildShallowTree(dir, root, maxDepth, currentDepth = 0, lines = []) {
         if (IGNORED_DIRS.has(entry.name)) continue
         const abs = path.join(dir, entry.name)
         if (!entry.isDirectory()) continue
-        // Count direct source files (not subdirs) in this directory
         let fileCount = 0
         try {
             const children = fs.readdirSync(abs, { withFileTypes: true })
@@ -202,7 +185,6 @@ function listDirectory(root, dirPath, depth) {
 
     const d = typeof depth === "number" && depth > 0 ? depth : 1
     if (d <= 1) {
-        // Flat listing — dirs get file count hint, files listed as-is
         return entries
             .filter(e => !e.name.startsWith(".") || e.name === ".env")
             .sort((a, b) => a.name.localeCompare(b.name))
@@ -221,7 +203,6 @@ function listDirectory(root, dirPath, depth) {
                 return fc > 0 ? `${e.name}/  (${fc} file${fc === 1 ? "" : "s"})` : `${e.name}/`
             })
     }
-    // Recursive listing up to depth d
     const rootAbs = path.resolve(root)
     const results = []
     function recurse(dir, curDepth, indent) {
@@ -245,10 +226,7 @@ function listDirectory(root, dirPath, depth) {
     return results
 }
 
-// Regex content search (mirrors the C# SearchFiles tool). The model is told to search with
-// regular expressions, so this MUST be a real regex — a literal substring match silently turns
-// every alternation/anchor/escape the model writes into a non-match, which is what was forcing it
-// to guess instead of locating the exact code. Case-sensitive by default; ignore_case opts in.
+// Mirrors the C# SearchFiles tool so both behave alike.
 function searchFiles(root, pattern, searchPath, glob, ignoreCase) {
     const absSearch = path.resolve(root, searchPath ?? ".")
 
@@ -269,7 +247,10 @@ function searchFiles(root, pattern, searchPath, glob, ignoreCase) {
             if (entry.name.startsWith(".") && entry.name !== ".env") continue
             if (IGNORED_DIRS.has(entry.name)) continue
             const abs = path.join(dir, entry.name)
-            if (entry.isDirectory()) { search(abs); continue }
+            if (entry.isDirectory()) {
+                search(abs)
+                continue
+            }
             if (globExt && !entry.name.endsWith(globExt)) continue
             if (BINARY_EXTS.has(path.extname(entry.name).toLowerCase())) continue
             let lines
@@ -277,7 +258,10 @@ function searchFiles(root, pattern, searchPath, glob, ignoreCase) {
             for (let i = 0; i < lines.length; i++) {
                 if (regex.test(lines[i])) {
                     results.push(`${displayPath(root, abs)}:${i + 1}: ${lines[i].trim()}`)
-                    if (results.length >= 200) { truncated = true; break }
+                    if (results.length >= 200) {
+                        truncated = true
+                        break
+                    }
                 }
             }
         }
@@ -289,8 +273,7 @@ function searchFiles(root, pattern, searchPath, glob, ignoreCase) {
 
 const padLine = n => String(n).padStart(6)
 
-// Coerce a line-number argument to an integer, tolerating stray quotes/whitespace the model may
-// wrap around it under the text protocol (e.g. "174" or '  174  '). Returns null if not a number.
+// Models wrap numbers in stray quotes or whitespace.
 function toLine(v) {
     if (v == null) return null
     const cleaned = String(v).replace(/[^0-9-]/g, "")
@@ -299,9 +282,7 @@ function toLine(v) {
     return Number.isFinite(n) ? n : null
 }
 
-// read_file numbers each line as "  42: code". A weaker model sometimes copies those prefixes
-// into new_string. If every non-empty line carries a uniform "<n>: " prefix, strip it so the
-// text matches the real file content. Returns null when the prefix isn't uniformly present.
+// A weaker model copies the line-number prefixes into its edits.
 function stripLineNumberPrefix(s) {
     const re       = /^\s*\d+:\s?/
     const lines    = s.split("\n")
@@ -310,14 +291,6 @@ function stripLineNumberPrefix(s) {
     return lines.map(l => l.replace(re, "")).join("\n")
 }
 
-// Edit a file by replacing one or more line ranges. Each region is anchored by line range
-// (start_line/end_line, 1-based inclusive — the numbers shown by read_file). This is the reliable
-// path for a model that can see numbered lines but can't reproduce a long block verbatim
-// ("delete lines 196-232" just works).
-//
-// Supports a single edit (top-level start_line/end_line) or a batch via options.edits. ALL regions
-// are resolved against the ORIGINAL file, checked for overlap, then applied highest-offset-first so
-// earlier edits never shift the line numbers / offsets of later ones. One read, one write.
 function editFile(root, filePath, newString, options = {}) {
     const abs = writablePath(root, filePath, options.allowOutside === true)
     const content = readFileSyncRetry(abs)
@@ -330,12 +303,13 @@ function editFile(root, filePath, newString, options = {}) {
     const norm = s => String(s ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n")
     const buf0 = norm(content)
 
-    // Offsets where each line begins, so a 1-based line range maps to a character span.
+    // So a 1-based line range maps to a character span.
     const lineStarts = [0]
     for (let i = 0; i < buf0.length; i++) if (buf0[i] === "\n") lineStarts.push(i + 1)
     const totalLines = lineStarts.length
 
-    const spans = []   // { start, len, rep } resolved against buf0
+    // Resolved against buf0.
+    const spans = []
     let anyPrefixed = false
     const multi = rawEdits.length > 1
 
@@ -343,8 +317,6 @@ function editFile(root, filePath, newString, options = {}) {
         const e = rawEdits[idx]
         const label = multi ? ` (edit ${idx + 1} of ${rawEdits.length})` : ""
 
-        // Line-number editing only. Coerce tolerantly: the model can wrap numbers in quotes
-        // (e.g. "174") under the text protocol, which would otherwise read as NaN.
         const s  = toLine(e.start_line)
         const en = toLine(e.end_line) ?? s
         if (s === null)
@@ -356,13 +328,18 @@ function editFile(root, filePath, newString, options = {}) {
         if (sNew !== null) anyPrefixed = true
         const offStart = lineStarts[s - 1]
         let offEnd, hadNL
-        if (en < totalLines) { offEnd = lineStarts[en]; hadNL = true }   // include line `en`'s newline
-        else { offEnd = buf0.length; hadNL = false }
-        if (rep.length > 0 && hadNL && !rep.endsWith("\n")) rep += "\n"   // keep the file line-delimited
+        // Includes line en's newline.
+        if (en < totalLines) { offEnd = lineStarts[en]; hadNL = true }
+        else {
+            offEnd = buf0.length
+            hadNL = false
+        }
+        // Keeps the file line-delimited.
+        if (rep.length > 0 && hadNL && !rep.endsWith("\n")) rep += "\n"
         spans.push({ start: offStart, len: offEnd - offStart, rep })
     }
 
-    // Overlap check (all spans are against buf0, so offsets are comparable).
+    // All spans are against buf0, so offsets are comparable.
     spans.sort((a, b) => a.start - b.start)
     for (let i = 1; i < spans.length; i++)
         if (spans[i].start < spans[i - 1].start + spans[i - 1].len)
@@ -371,8 +348,7 @@ function editFile(root, filePath, newString, options = {}) {
     const firstStart  = spans.length ? spans[0].start : 0
     const firstRepLen = spans.length ? spans[0].rep.length : 0
 
-    // Apply highest-offset-first; lower offsets are then unaffected, so the lowest span's start is
-    // still valid in the final buffer (used for the snippet below).
+    // Highest offset first, so lower offsets are unaffected.
     let buf = buf0
     for (const sp of [...spans].sort((a, b) => b.start - a.start))
         buf = buf.slice(0, sp.start) + sp.rep + buf.slice(sp.start + sp.len)
@@ -400,9 +376,7 @@ function editFile(root, filePath, newString, options = {}) {
     }
 }
 
-// Runs a shell command with the project root as cwd. Always resolves (never throws) with the
-// exit code and captured output, so the caller can hand failures back to the model as text.
-// Authorization (allowlist / user confirmation) is enforced upstream in the renderer.
+// Never throws, so the caller always gets an answer to send back.
 function runCommand(root, command, timeoutMs = 120000) {
     const cwd = path.resolve(root)
     return new Promise((resolve) => {
@@ -430,13 +404,9 @@ function globToRegex(glob) {
     return new RegExp(re + "$", "i")
 }
 
-// Find files by name/glob. Reuses buildTree (source-file filter + ignore list); matches the glob
-// against both the relative path and the bare filename. Capped at 200 results.
 function findFiles(root, pattern, searchPath) {
     const absRoot = path.resolve(root)
     const base    = searchPath ? path.resolve(root, searchPath) : absRoot
-    // Inside the project, match and report paths relative to it; outside, relative to the searched folder
-    // for matching, reported absolute.
     const inside  = isInside(root, base)
     const rx = globToRegex(pattern)
     const results = []

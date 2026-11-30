@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld("electronBridge", {
     syncStatus:   (args)                => ipcRenderer.invoke("sync:status", args),
     syncRun:      (args)                => ipcRenderer.invoke("sync:run",    args),
     syncWatch:    (args)                => ipcRenderer.invoke("sync:watch",  args),
-    // Calls back with { projectId, state, ... } after each automatic sync; returns a function that stops listening.
+    // Returns a function that stops listening.
     onSyncChanged: (callback) => {
         const listener = (_e, data) => callback(data)
         ipcRenderer.on("sync:changed", listener)

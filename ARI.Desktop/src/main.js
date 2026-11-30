@@ -23,11 +23,7 @@ const { readFile, readBytes, writeFile, getFileTree, getShallowTree, listDirecto
 const { syncProject, getStatus: getSyncStatus } = require("./sync")
 const { createAutoSync } = require("./autosync")
 
-// Commands the code agent may run without asking. The user can extend this at runtime via the
-// "Whitelist" option on the command-confirmation prompt. Entries match a command if it equals the
-// entry or begins with the entry followed by a space (so "dotnet build" covers "dotnet build -c Release").
-// git is intentionally excluded — every git command requires explicit confirmation (it's the
-// user's safety net) and is enforced as non-whitelistable in the renderer.
+// The user can extend this at runtime.
 const DEFAULT_COMMAND_ALLOWLIST = [
     "dotnet build", "dotnet test", "dotnet restore", "dotnet format",
     "npm run build", "npm run test", "npm test", "npm run lint",
@@ -45,7 +41,7 @@ let currentEndpoint = null
 let appReadyResolve
 const appReady = new Promise(resolve => { appReadyResolve = resolve })
 
-// Initialise logger as early as possible so we capture everything
+// So everything is captured.
 initLogger(app.getPath("userData"))
 const log = makeLogger("ARI.Desktop")
 
@@ -78,8 +74,7 @@ function createSplash() {
     })
     splash.loadFile(path.join(__dirname, "splash.html"))
     splash.webContents.on("did-fail-load", (_e, code, desc) => {
-        // Splash is cosmetic — createWindow proceeds to the main window regardless, so this is a
-        // "something went wrong" not a module failure.
+        // Cosmetic: the main window opens whether or not it shows.
         log.warn(`Splash failed to load: ${desc} (${code})`)
     })
 }
@@ -98,7 +93,8 @@ async function waitForAri(endpoint) {
             const res = await fetch(`${endpoint}/api/v1/info/ready`, { signal: ctrl.signal })
             clearTimeout(timer)
             log.info(`Health check attempt ${attempt}: HTTP ${res.status} — server reachable, loading`)
-            return  // Any HTTP response means the origin is up; App.tsx handles 503 boot-wait itself.
+            // Any HTTP response means the origin is up; App.tsx handles the 503 boot wait.
+            return
         } catch (err) {
             if (attempt === 1 || attempt % 5 === 0)
                 log.info(`Health check attempt ${attempt}: ${err.name === "AbortError" ? "timed out" : "connection refused"} — ARI not up yet`)
@@ -116,8 +112,11 @@ async function createWindow(endpoint) {
     log.info(`Endpoint: ${endpoint}`)
 
     createSplash()
-    // Splash is up, so there's always a window — safe to tear down the picker now.
-    if (picker && !picker.isDestroyed()) { picker.destroy(); picker = null }
+    // The splash keeps a window open, so the picker can close.
+    if (picker && !picker.isDestroyed()) {
+        picker.destroy()
+        picker = null
+    }
     await waitForAri(endpoint)
 
     log.info("Creating main window")
@@ -144,8 +143,7 @@ async function createWindow(endpoint) {
     win.webContents.on("did-finish-load",    () => wlog.info("Page loaded successfully"))
     win.webContents.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
         wlog.error(`Page failed to load: ${desc} (${code}) — ${url}`)
-        // Remembered server unreachable → drop back to the picker so another can be chosen.
-        // -3 is ERR_ABORTED (normal during navigation), not a real failure.
+        // So another server can be chosen.
         if (isMainFrame && code !== -3 && !isDev) {
             wlog.warn("Main frame failed to load — returning to server picker")
             returnToPicker()
@@ -157,7 +155,7 @@ async function createWindow(endpoint) {
     win.webContents.on("unresponsive", () => wlog.warn("Renderer process is unresponsive"))
     win.webContents.on("responsive",   () => wlog.info("Renderer process is responsive again"))
     win.webContents.on("console-message", (_e, level, message, line, sourceId) => {
-        // level: 0=verbose 1=info 2=warning 3=error
+        // 0 verbose, 1 info, 2 warning, 3 error.
         if (level >= 2) {
             const label = level === 3 ? "console.error" : "console.warn"
             wlog.warn(`[${label}] ${message}  (${sourceId}:${line})`)
@@ -167,7 +165,6 @@ async function createWindow(endpoint) {
     log.info(`Loading URL: ${endpoint}`)
     win.loadURL(endpoint)
 
-    // Show window and dismiss splash only once the React app signals it's fully ready
     appReady.then(() => {
         log.info("App signalled ready — showing main window and closing splash")
         win.show()
@@ -177,7 +174,7 @@ async function createWindow(endpoint) {
         }
     })
 
-    // Fallback: show after 15 s if the app never signals ready
+    // In case the app never signals ready.
     setTimeout(() => {
         log.warn("App never signalled ready after 15 s — showing window anyway (fallback)")
         appReadyResolve()
@@ -194,11 +191,9 @@ function loadServers() {
     let servers = store.get("servers", null)
     if (!Array.isArray(servers)) servers = []
     if (servers.length === 0) {
-        // Migrate the legacy single endpoint into the new multi-server list.
         const legacy = store.get("endpoint", "") || "https://a-r-i.ai"
         servers = [{ id: genServerId(), name: "My Server", url: legacy }]
     }
-    // In dev, always offer the local server as a one-click pick.
     if (isDev && !servers.some(s => s.url === "http://localhost:5074")) {
         servers.unshift({ id: genServerId(), name: "Local dev", url: "http://localhost:5074" })
     }
@@ -206,12 +201,14 @@ function loadServers() {
     return servers
 }
 
-// A remembered last server → straight through; otherwise show the picker.
 function chooseEndpoint() {
     const servers = loadServers()
     if (store.get("rememberLast", false)) {
         const last = servers.find(s => s.id === store.get("lastServerId", null))
-        if (last) { log.info(`Auto-connecting to remembered server: ${last.url}`); return Promise.resolve(last.url) }
+        if (last) {
+            log.info(`Auto-connecting to remembered server: ${last.url}`)
+            return Promise.resolve(last.url)
+        }
     }
     return showPicker()
 }
@@ -232,24 +229,32 @@ function showPicker() {
         })
         picker.loadFile(path.join(__dirname, "picker.html"))
         picker.on("closed", () => {
-            // Closed without connecting → nothing to fall back to; quit.
-            if (pickerResolve) { log.info("Picker closed without a selection — quitting"); app.quit() }
+            // There is nothing to fall back to.
+            if (pickerResolve) {
+                log.info("Picker closed without a selection — quitting")
+                app.quit()
+            }
             picker = null
         })
     })
 }
 
-// Called when a remembered server is unreachable — forget it and re-show the picker.
 async function returnToPicker() {
     store.set("rememberLast", false)
-    if (win && !win.isDestroyed()) { win.destroy(); win = null }
+    if (win && !win.isDestroyed()) {
+        win.destroy()
+        win = null
+    }
     currentEndpoint = await showPicker()
     createWindow(currentEndpoint)
     autoSync.start()
 }
 
 ipcMain.handle("servers:list", () => loadServers())
-ipcMain.handle("servers:save", (_e, servers) => { store.set("servers", servers); return true })
+ipcMain.handle("servers:save", (_e, servers) => {
+    store.set("servers", servers)
+    return true
+})
 ipcMain.handle("servers:connect", (_e, { id, url, remember }) => {
     log.info(`servers:connect → ${url} (remember=${!!remember})`)
     store.set("lastServerId", id)
@@ -305,7 +310,10 @@ ipcMain.handle("fs:pick-folder", async () => {
         properties: ["openDirectory"],
         title:      "Select project folder",
     })
-    if (result.canceled) { log.info("fs:pick-folder  cancelled"); return null }
+    if (result.canceled) {
+        log.info("fs:pick-folder  cancelled")
+        return null
+    }
     log.info(`fs:pick-folder  selected: ${result.filePaths[0]}`)
     return result.filePaths[0]
 })
@@ -408,8 +416,14 @@ ipcMain.handle("window:minimize", () => {
 
 ipcMain.handle("window:maximize", () => {
     if (!win) return
-    if (win.isMaximized()) { log.info("IPC window:maximize — restoring"); win.unmaximize() }
-    else                   { log.info("IPC window:maximize — maximizing"); win.maximize() }
+    if (win.isMaximized()) {
+        log.info("IPC window:maximize — restoring")
+        win.unmaximize()
+    }
+    else {
+        log.info("IPC window:maximize — maximizing")
+        win.maximize()
+    }
 })
 
 ipcMain.handle("app:ready", () => {
@@ -423,8 +437,6 @@ ipcMain.handle("app:version", () => app.getVersion())
 // localPath — the project's local folder (from project:get-path).
 // token     — the ARI auth token (renderer passes it down from its auth state).
 
-// The sign-in to send with sync requests: the page's token when it passes one, otherwise the window's session cookie (after a
-// restart the page signs in on the cookie alone and has no token to pass).
 async function syncAuth(token) {
     if (token) return { Authorization: `Bearer ${token}` }
     try {
@@ -446,7 +458,6 @@ ipcMain.handle("sync:run", async (_e, { projectId, localPath, token }) => {
     return syncProject({ localPath, projectId, endpoint: currentEndpoint, auth: await syncAuth(token) })
 })
 
-// Automatic sync: on save, and a check with the server every minute, for the projects it is switched on for (see autosync.js).
 const autoSync = createAutoSync({
     store, log,
     endpoint: () => currentEndpoint,

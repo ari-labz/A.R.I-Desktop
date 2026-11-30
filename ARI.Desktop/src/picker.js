@@ -1,8 +1,10 @@
 const $ = id => document.getElementById(id)
 
 let servers  = []
-let selected = null   // selected server id
-let editing  = null   // id being edited, or null when adding
+// Selected server id.
+let selected = null
+// Id being edited, or null when adding.
+let editing  = null
 
 function genId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -27,8 +29,14 @@ function render() {
                 <button class="icon-btn" data-del="${s.id}" title="Remove">✕</button>
              </div>`
         row.querySelector(".server-info").addEventListener("click", () => selectServer(s.id))
-        row.querySelector(`[data-edit="${s.id}"]`).addEventListener("click", e => { e.stopPropagation(); openForm(s.id) })
-        row.querySelector(`[data-del="${s.id}"]`).addEventListener("click", e => { e.stopPropagation(); removeServer(s.id) })
+        row.querySelector(`[data-edit="${s.id}"]`).addEventListener("click", e => {
+            e.stopPropagation()
+            openForm(s.id)
+        })
+        row.querySelector(`[data-del="${s.id}"]`).addEventListener("click", e => {
+            e.stopPropagation()
+            removeServer(s.id)
+        })
         list.appendChild(row)
     }
     $("btn-connect").disabled = !selected
@@ -60,12 +68,18 @@ function closeForm() {
 async function saveForm() {
     const name = $("f-name").value.trim()
     let   url  = $("f-url").value.trim()
-    if (!url) { $("f-url").focus(); return }
+    if (!url) {
+        $("f-url").focus()
+        return
+    }
     if (!/^https?:\/\//i.test(url)) url = "http://" + url   // default to http for bare IPs
 
     if (editing) {
         const s = servers.find(x => x.id === editing)
-        if (s) { s.name = name || s.name; s.url = url }
+        if (s) {
+            s.name = name || s.name
+            s.url = url
+        }
     } else {
         const s = { id: genId(), name: name || url, url }
         servers.push(s)
@@ -102,10 +116,11 @@ function escapeHtml(str) {
 }
 
 async function init() {
-    // The desktop app's own version lives here; the chat shows the version of the server it is connected to.
+    // The chat shows the server's version instead.
     window.picker.version().then(v => { if (v) $("app-version").textContent = `Desktop app v${v}` }).catch(() => {})
     servers = await window.picker.list()
-    if (servers.length === 1) selected = servers[0].id   // preselect the only server
+    // Preselects the only server.
+    if (servers.length === 1) selected = servers[0].id
     render()
 }
 

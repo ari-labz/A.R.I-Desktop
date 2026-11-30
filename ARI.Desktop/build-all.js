@@ -14,8 +14,7 @@ fs.mkdirSync(tmpDir,     { recursive: true })
 
 // ── Electron builds ───────────────────────────────────────────────────────────
 
-// BUILD_PLATFORM (space/comma list) restricts which OS artifacts are built, so CI can split mac
-// onto a macOS runner and win+linux onto a Linux runner. Unset = all (local default).
+// So CI can split the platforms across runners.
 const wantedPlats = (process.env.BUILD_PLATFORM || "mac win linux").split(/[\s,]+/).filter(Boolean)
 
 const platforms = [
@@ -30,7 +29,6 @@ for (const { flag, zip } of platforms) {
         stdio: "inherit",
         cwd:   __dirname,
     })
-    // Move just the zip to versionDir, discard everything else
     const built = fs.readdirSync(tmpDir).find(f => f.endsWith(".zip"))
     if (!built) throw new Error(`No zip found after building ${zip}`)
     fs.renameSync(path.join(tmpDir, built), path.join(versionDir, zip))

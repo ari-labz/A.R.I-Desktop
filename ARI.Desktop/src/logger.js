@@ -5,9 +5,9 @@ let _logPath = null
 let _stream  = null
 
 function init(userDataDir) {
-    // ARI_desktop.log mirrors the server's ARI.log so issue reports can attach both.
+    // So issue reports can attach both.
     _logPath = path.join(userDataDir, "ARI_desktop.log")
-    // Truncate on each launch (mirrors ARI.log behaviour)
+    // Mirrors ARI.log, which starts fresh each launch.
     _stream = fs.createWriteStream(_logPath, { flags: "w" })
     _stream.on("error", () => { /* nowhere to write — give up silently */ })
 }
@@ -18,15 +18,13 @@ function _ts() {
     return `[${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}]`
 }
 
-// Level token placed right after the timestamp, matching the server console format so both logs
-// colour/read the same: [WARN] something went wrong, [ERROR] this module cannot run, [FATAL] the
-// app cannot run. Info lines carry no token.
+// So both logs read alike.
 const LEVEL_TOKEN = { INF: "", WRN: "[WARN] ", ERR: "[ERROR] ", FTL: "[FATAL] " }
 
 function _write(context, level, msg) {
     const line = `${_ts()} ${LEVEL_TOKEN[level]}[${context}] ${msg}\n`
     if (_stream) _stream.write(line)
-    // Also mirror to console so DevTools / attached debugger can see it
+    // So DevTools and an attached debugger see it.
     if (level === "ERR" || level === "FTL") console.error(line.trimEnd())
     else                                     console.log(line.trimEnd())
 }

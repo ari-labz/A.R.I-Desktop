@@ -1,14 +1,13 @@
-// Keeps projects in sync without anyone pressing a button. A few seconds after a file in a watched project changes, it syncs; and
-// once a minute it asks the server whether Ari changed anything there and pulls if so. Which projects are watched is saved, so it
-// carries on after a restart. Only the projects of the server the app is connected to are watched.
 
 const fs   = require("fs")
 const path = require("path")
 const { syncProject, getStatus } = require("./sync")
 
-const SETTLE_MS = 4000      // wait this long after the last change, so a burst of saves is one sync
-const POLL_MS   = 60_000    // how often to ask the server about changes made there
-const QUIET_MS  = 2000      // changes this soon after a sync are the sync's own writes
+// So a burst of saves is one sync.
+const SETTLE_MS = 4000
+const POLL_MS   = 60_000
+// These are the sync's own writes.
+const QUIET_MS  = 2000
 const SKIP      = new Set([".ariproject", ".git", ".git-ari-hidden", "node_modules", "bin", "obj", "dist", "devbuild"])
 
 /**
@@ -19,7 +18,7 @@ const SKIP      = new Set([".ariproject", ".git", ".git-ari-hidden", "node_modul
  * @param notify      (projectId, result) => tells the window what the latest sync did
  */
 function createAutoSync({ store, log, endpoint, auth, notify }) {
-    const live = new Map()   // projectId -> { localPath, watcher, timer, running, again, quietUntil }
+    const live = new Map()
     let poll = null
 
     const saved = () => store.get("autoSync", [])
@@ -28,7 +27,10 @@ function createAutoSync({ store, log, endpoint, auth, notify }) {
     async function run(projectId) {
         const p = live.get(projectId)
         if (!p) return
-        if (p.running) { p.again = true; return }
+        if (p.running) {
+            p.again = true
+            return
+        }
         p.running = true
         try {
             const result = await syncProject({ localPath: p.localPath, projectId, endpoint: endpoint(), auth: await auth() })
@@ -40,7 +42,10 @@ function createAutoSync({ store, log, endpoint, auth, notify }) {
         } finally {
             p.running = false
             p.quietUntil = Date.now() + QUIET_MS
-            if (p.again) { p.again = false; schedule(projectId) }
+            if (p.again) {
+                p.again = false
+                schedule(projectId)
+            }
         }
     }
 
@@ -76,8 +81,7 @@ function createAutoSync({ store, log, endpoint, auth, notify }) {
         live.delete(projectId)
     }
 
-    // Ari may have changed a project on the server (in a chat outside the desktop app): pull when the server is ahead, and catch
-    // any local change the watcher missed.
+    // So changes Ari made in a chat outside the desktop app reach this machine.
     async function checkServer() {
         for (const [projectId, p] of live) {
             if (p.running) continue
@@ -91,16 +95,15 @@ function createAutoSync({ store, log, endpoint, auth, notify }) {
     }
 
     return {
-        /** Watches every saved project of the connected server (call after connecting, or reconnecting elsewhere). */
         start() {
             for (const id of [...live.keys()]) unwatch(id)
             for (const w of mine()) if (fs.existsSync(w.localPath)) watch(w.projectId, w.localPath)
             clearInterval(poll)
             poll = setInterval(checkServer, POLL_MS)
         },
-        /** Turns automatic sync on or off for one project, and remembers it. */
         set(projectId, localPath, on) {
-            if (on && live.get(projectId)?.localPath === localPath) return   // already watching this folder
+            // Already watching this folder.
+            if (on && live.get(projectId)?.localPath === localPath) return
             const rest = saved().filter(w => !(w.endpoint === endpoint() && w.projectId === projectId))
             if (on && localPath) {
                 store.set("autoSync", [...rest, { endpoint: endpoint(), projectId, localPath }])
