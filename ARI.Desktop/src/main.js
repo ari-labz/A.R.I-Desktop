@@ -20,7 +20,7 @@ if (needsInstall) {
 const { app, BrowserWindow, ipcMain, dialog, session } = require("electron")
 const Store = require("electron-store")
 const { readFile, readBytes, writeFile, getFileTree, getShallowTree, listDirectory, searchFiles, editFile, runCommand, findFiles, deleteFile, moveFile } = require("./fs")
-const { syncProject, getStatus: getSyncStatus } = require("./sync")
+const { syncProject, getStatus: getSyncStatus, setFetch: setSyncFetch } = require("./sync")
 const { createAutoSync } = require("./autosync")
 
 // The user can extend this at runtime.
@@ -435,33 +435,57 @@ ipcMain.handle("app:version", () => app.getVersion())
 
 // ── IPC: project sync ─────────────────────────────────────────────────────────
 // localPath — the project's local folder (from project:get-path).
-// token     — the ARI auth token (renderer passes it down from its auth state).
 
-async function syncAuth(token) {
-    if (token) return { Authorization: `Bearer ${token}` }
-    try {
-        const [cookie] = await session.defaultSession.cookies.get({ url: currentEndpoint, name: "ari_session" })
-        if (cookie) return { Cookie: `ari_session=${cookie.value}` }
-    } catch (e) { log.warn(`sync: couldn't read the session cookie: ${e.message}`) }
-    return {}
+// Sync's requests are made by the window's page, which seals them with this device's key; nothing goes from here unencrypted.
+// The auth headers are no longer needed: the page sends its own session cookie.
+async function syncAuth() { return {} }
+
+let sealedFetchId = 0
+const sealedFetchWaiting = new Map()
+ipcMain.on("e2ee:fetch-reply", (_e, id, reply) => {
+    const waiting = sealedFetchWaiting.get(id)
+    if (!waiting) return
+    sealedFetchWaiting.delete(id)
+    if (!reply.ok) return waiting.reject(new Error(reply.error || "The window could not make the request."))
+    const body = reply.body ? Buffer.from(reply.body) : Buffer.alloc(0)
+    waiting.resolve({
+        ok: reply.status >= 200 && reply.status < 300,
+        status: reply.status,
+        headers: { get: name => name.toLowerCase() === "content-type" ? reply.contentType : null },
+        arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+        json: async () => JSON.parse(body.toString("utf8")),
+        text: async () => body.toString("utf8"),
+    })
+})
+function windowFetch(url, init = {}) {
+    if (!win || win.isDestroyed()) return Promise.reject(new Error("Sync needs the A·R·I window open."))
+    const id = ++sealedFetchId
+    return new Promise((resolve, reject) => {
+        sealedFetchWaiting.set(id, { resolve, reject })
+        setTimeout(() => { if (sealedFetchWaiting.delete(id)) reject(new Error("The window did not answer the sync request.")) }, 120000)
+        const headers = { ...(init.headers || {}) }
+        delete headers.Authorization; delete headers.Cookie
+        win.webContents.send("e2ee:fetch", id, { url, method: init.method || "GET", headers, body: init.body ? new Uint8Array(init.body) : null })
+    })
 }
+setSyncFetch(windowFetch)
 
-ipcMain.handle("sync:status", async (_e, { projectId, localPath, token }) => {
+ipcMain.handle("sync:status", async (_e, { projectId, localPath }) => {
     log.info(`sync:status  id=${projectId}  local=${localPath}`)
     if (!localPath) return { state: "no-local-path" }
-    return getSyncStatus({ localPath, projectId, endpoint: currentEndpoint, auth: await syncAuth(token) })
+    return getSyncStatus({ localPath, projectId, endpoint: currentEndpoint, auth: await syncAuth() })
 })
 
-ipcMain.handle("sync:run", async (_e, { projectId, localPath, token }) => {
+ipcMain.handle("sync:run", async (_e, { projectId, localPath }) => {
     log.info(`sync:run  id=${projectId}  local=${localPath}`)
     if (!localPath) return { state: "no-local-path" }
-    return syncProject({ localPath, projectId, endpoint: currentEndpoint, auth: await syncAuth(token) })
+    return syncProject({ localPath, projectId, endpoint: currentEndpoint, auth: await syncAuth() })
 })
 
 const autoSync = createAutoSync({
     store, log,
     endpoint: () => currentEndpoint,
-    auth:     () => syncAuth(null),
+    auth:     () => syncAuth(),
     notify:   (projectId, result) => { if (win && !win.isDestroyed()) win.webContents.send("sync:changed", { projectId, ...result }) },
 })
 

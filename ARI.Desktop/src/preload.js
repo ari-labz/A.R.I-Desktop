@@ -30,6 +30,13 @@ contextBridge.exposeInMainWorld("electronBridge", {
     syncStatus:   (args)                => ipcRenderer.invoke("sync:status", args),
     syncRun:      (args)                => ipcRenderer.invoke("sync:run",    args),
     syncWatch:    (args)                => ipcRenderer.invoke("sync:watch",  args),
+    // The page answers sync's requests through its encrypted fetch, since only the page holds this device's key.
+    onSealedFetch: (handler) => {
+        ipcRenderer.on("e2ee:fetch", async (_e, id, req) => {
+            try { ipcRenderer.send("e2ee:fetch-reply", id, { ok: true, ...(await handler(req)) }) }
+            catch (err) { ipcRenderer.send("e2ee:fetch-reply", id, { ok: false, error: String(err && err.message || err) }) }
+        })
+    },
     // Returns a function that stops listening.
     onSyncChanged: (callback) => {
         const listener = (_e, data) => callback(data)

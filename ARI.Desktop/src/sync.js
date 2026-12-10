@@ -4,6 +4,10 @@ const fs   = require("fs")
 const os   = require("os")
 const path = require("path")
 
+// Every request goes through this, which main.js points at the window's encrypted fetch.
+let fetch = globalThis.fetch
+function setFetch(fn) { fetch = fn }
+
 // ── Git helpers ───────────────────────────────────────────────────────────────
 
 function runGit(workTree, args) {
@@ -280,4 +284,4 @@ async function getStatus({ localPath, projectId, endpoint, auth }) {
     return { state: "up-to-date", serverSha, clientSha }
 }
 
-module.exports = { syncProject, getStatus, initAriProject, hasAriProject }
+module.exports = { syncProject, getStatus, initAriProject, hasAriProject, setFetch }
