@@ -1,7 +1,5 @@
-Changes since v0.4.1:
+Changes since v0.5.0:
 
-- Projects sync on their own: a save on your computer syncs a few seconds later, and changes Ari makes on the server come down within a minute. Switch it on per project with "Sync automatically" on the Projects page.
-- When both your computer and the server changed a project, the two are merged; a real clash names the files instead of overwriting either side. A project's own .git folders are never sent.
-- Sync keeps working after the app restarts (it signs in with your session), and uses the server's current /api/v1 addresses. Needs A·R·I Server v0.9.8.
-- ARI can change files outside the project when the owner allows it, and never touches keys or secrets.
-- read_file says a path is a folder instead of failing, and the launcher shows the desktop app's version.
+- Project sync is end-to-end encrypted: the app window makes sync's requests with this device's key, so nothing about your project travels unencrypted. Needs A·R·I Server v0.17.0; older desktop apps can't sync with it.
+- Now licensed under AGPLv3 with credit terms, matching the server.
+- The startup log credits the original author, and the code was tidied (one statement per line, comments say why).
